@@ -24,7 +24,9 @@ async function json(url) {
   return r.json();
 }
 async function getCatalog(source, skip = 0) {
-  const url = urlFor(source.base, "catalog", "tv", source.catalog) + (skip ? "?skip=" + skip : "");
+  // Stremio addons encode pagination in the path, not in a query string.
+  const baseUrl = urlFor(source.base, "catalog", "tv", source.catalog);
+  const url = skip ? baseUrl.replace(/\\.json$/, "/skip=" + skip + ".json") : baseUrl;
   return json(url);
 }
 
@@ -36,7 +38,6 @@ async function getAllCatalog(source) {
   if (cached && cached.expiresAt > Date.now()) return cached.metas;
 
   const all = [];
-  const seenIds = new Set();
   const seenPages = new Set();
   let skip = 0;
 
@@ -49,11 +50,9 @@ async function getAllCatalog(source) {
     if (seenPages.has(pageKey)) break;
     seenPages.add(pageKey);
 
-    for (const meta of metas) {
-      if (!meta.id || seenIds.has(meta.id)) continue;
-      seenIds.add(meta.id);
-      all.push(meta);
-    }
+    // Keep repeated channel entries as requested; only stop if the provider
+    // returns an identical page again, to avoid an endless pagination loop.
+    for (const meta of metas) if (meta.id) all.push(meta);
 
     skip += metas.length;
   }
@@ -86,7 +85,7 @@ const manifest = {
   description: "Catálogo filtrado exclusivamente a la lista aprobada, usando NexoTV y Auto-Scraper.",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
-  catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos" }]
+  catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
 };
 app.get("/debug/catalog.json", async (_req,res) => {
   const diagnostics = await Promise.all(SOURCES.map(async source => {
@@ -114,14 +113,17 @@ app.get("/debug/catalog.json", async (_req,res) => {
   res.json({ diagnostics, matchedApprovedChannels: catalog.length, matchedNames: catalog.map(m => m.name) });
 });
 app.get("/manifest.json", (_req,res) => res.json(manifest));
-app.get("/catalog/tv/canales_latinos.json", async (req,res) => {
+async function serveCatalogPage(req, res) {
   try {
     const all = await collect();
-    const skip = Math.max(0, Number(req.query.skip) || 0);
+    const pathSkip = req.params.skip;
+    const skip = Math.max(0, Number(pathSkip ?? req.query.skip) || 0);
     res.set("Cache-Control", "public, max-age=120");
     res.json({ metas: all.slice(skip, skip + 100) });
   } catch (e) { res.status(502).json({ metas: [], error: e.message }); }
-});
+}
+app.get("/catalog/tv/canales_latinos.json", serveCatalogPage);
+app.get("/catalog/tv/canales_latinos/skip=:skip.json", serveCatalogPage);
 app.get("/meta/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
