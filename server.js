@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = express();
+app.use((req, res, next) => { res.set("Access-Control-Allow-Origin", "*"); res.set("Access-Control-Allow-Methods", "GET, OPTIONS"); res.set("Access-Control-Allow-Headers", "Content-Type"); if (req.method === "OPTIONS") return res.sendStatus(204); next(); });
 const PORT = process.env.PORT || 7000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHANNELS = JSON.parse(fs.readFileSync(path.join(__dirname, "channels.json"), "utf8"));
@@ -65,8 +66,10 @@ app.get("/catalog/tv/canales_latinos.json", async (req,res) => {
 app.get("/meta/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
-    const meta = await findMeta(decoded);
-    res.json({ meta: meta || null });
+    const original = await findMeta(decoded);
+    if (!original) return res.status(404).json({ meta: null });
+    const match = aliases.get(normalize(original.name));
+    res.json({ meta: { ...original, id: req.params.id, type: "tv", name: match?.canonical || original.name, genres: match ? [match.category] : original.genres } });
   } catch { res.status(404).json({ meta: null }); }
 });
 async function findMeta(decoded) {
