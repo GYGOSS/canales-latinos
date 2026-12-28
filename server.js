@@ -1,0 +1,89 @@
+import express from "express";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const app = express();
+const PORT = process.env.PORT || 7000;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CHANNELS = JSON.parse(fs.readFileSync(path.join(__dirname, "channels.json"), "utf8"));
+const SOURCES = [
+  { id: "nexo", name: "NexoTV", base: process.env.NEXOTV_BASE || "https://263f84288ddb-nexotv.baby-beamup.club/enc:0bV9LrR2ceZGZwznwbKiosTh1dZJ6USxZpDvKsq3sStZ9uAC51UTWA7NN_qFO9_XD5Iw-FtqX-X7-k9CeB-B1IiTJzTMeNia_1cj19H7FodSKEUnA8Y5YX7rem8Ca-7Pk91cTsn9", catalog: "iptv_channels" },
+  { id: "auto", name: "Auto-Scraper", base: process.env.AUTOSCRAPER_BASE || "https://vm-oracle.duckdns.org", catalog: "iptv-todos" }
+];
+const normalize = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+const aliases = new Map();
+for (const [category, names] of Object.entries(CHANNELS)) for (const name of names) aliases.set(normalize(name), { category, canonical: name });
+aliases.set(normalize("DirecTV Sports"), {category:"Deportes",canonical:"DirecTV Sports / DSports"});
+aliases.set(normalize("DSports"), {category:"Deportes",canonical:"DirecTV Sports / DSports"});
+const urlFor = (base, resource, type, id) => base.replace(/\/$/, "") + "/" + resource + "/" + type + "/" + encodeURIComponent(id) + ".json";
+async function json(url) {
+  const r = await fetch(url, { headers: { "User-Agent": "CanalesLatinos-Stremio/1.0", "Accept": "application/json" }, signal: AbortSignal.timeout(18000) });
+  if (!r.ok) throw new Error("HTTP " + r.status + " en " + new URL(url).host);
+  return r.json();
+}
+async function getCatalog(source, skip = 0) {
+  const url = urlFor(source.base, "catalog", "tv", source.catalog) + (skip ? "?skip=" + skip : "");
+  return json(url);
+}
+async function collect() {
+  const settled = await Promise.allSettled(SOURCES.map(s => getCatalog(s)));
+  const found = new Map();
+  for (let i = 0; i < settled.length; i++) {
+    const result = settled[i], source = SOURCES[i];
+    if (result.status !== "fulfilled") continue;
+    const metas = Array.isArray(result.value.metas) ? result.value.metas : [];
+    for (const meta of metas) {
+      const match = aliases.get(normalize(meta.name));
+      if (!match || !meta.id) continue;
+      const key = normalize(match.canonical);
+      const existing = found.get(key);
+      const entry = { ...meta, id: Buffer.from(JSON.stringify({s:source.id,i:meta.id})).toString("base64url"), type:"tv", name:match.canonical, genres:[match.category] };
+      if (!existing || (!existing.poster && entry.poster)) found.set(key, entry);
+    }
+  }
+  return [...found.values()].sort((a,b) => a.name.localeCompare(b.name, "es"));
+}
+const manifest = {
+  id: "community.canaleslatinos",
+  version: "1.0.0",
+  name: "Canales latinos",
+  description: "Catálogo filtrado exclusivamente a la lista aprobada, usando NexoTV y Auto-Scraper.",
+  resources: ["catalog", "meta", "stream"],
+  types: ["tv"],
+  catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos" }]
+};
+app.get("/manifest.json", (_req,res) => res.json(manifest));
+app.get("/catalog/tv/canales_latinos.json", async (req,res) => {
+  try {
+    const all = await collect();
+    const skip = Math.max(0, Number(req.query.skip) || 0);
+    res.set("Cache-Control", "public, max-age=120");
+    res.json({ metas: all.slice(skip, skip + 100) });
+  } catch (e) { res.status(502).json({ metas: [], error: e.message }); }
+});
+app.get("/meta/tv/:id.json", async (req,res) => {
+  try {
+    const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
+    const meta = await findMeta(decoded);
+    res.json({ meta: meta || null });
+  } catch { res.status(404).json({ meta: null }); }
+});
+async function findMeta(decoded) {
+  const source = SOURCES.find(s => s.id === decoded.s);
+  if (!source) return null;
+  const result = await getCatalog(source);
+  return (result.metas || []).find(m => m.id === decoded.i) || null;
+}
+app.get("/stream/tv/:id.json", async (req,res) => {
+  try {
+    const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
+    const source = SOURCES.find(s => s.id === decoded.s);
+    if (!source) return res.json({ streams: [] });
+    const result = await json(urlFor(source.base, "stream", "tv", decoded.i));
+    res.set("Cache-Control", "no-store");
+    res.json({ streams: result.streams || [] });
+  } catch (e) { res.status(502).json({ streams: [], error: e.message }); }
+});
+app.get("/", (_req,res) => res.type("text").send("Canales latinos addon. Manifest: /manifest.json"));
+app.listen(PORT, () => console.log("Canales latinos addon en puerto " + PORT));
