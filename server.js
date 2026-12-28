@@ -27,13 +27,47 @@ async function getCatalog(source, skip = 0) {
   const url = urlFor(source.base, "catalog", "tv", source.catalog) + (skip ? "?skip=" + skip : "");
   return json(url);
 }
+
+// Recorre todas las páginas del catálogo de origen. No presupone un tamaño
+// fijo de página y se detiene si el proveedor ignora "skip" y repite resultados.
+const sourceCatalogCache = new Map();
+async function getAllCatalog(source) {
+  const cached = sourceCatalogCache.get(source.id);
+  if (cached && cached.expiresAt > Date.now()) return cached.metas;
+
+  const all = [];
+  const seenIds = new Set();
+  const seenPages = new Set();
+  let skip = 0;
+
+  for (let page = 0; page < 100; page++) {
+    const result = await getCatalog(source, skip);
+    const metas = Array.isArray(result.metas) ? result.metas : [];
+    if (metas.length === 0) break;
+
+    const pageKey = metas.map(meta => meta.id || meta.name || "").join("|");
+    if (seenPages.has(pageKey)) break;
+    seenPages.add(pageKey);
+
+    for (const meta of metas) {
+      if (!meta.id || seenIds.has(meta.id)) continue;
+      seenIds.add(meta.id);
+      all.push(meta);
+    }
+
+    skip += metas.length;
+  }
+
+  sourceCatalogCache.set(source.id, { metas: all, expiresAt: Date.now() + 60_000 });
+  return all;
+}
 async function collect() {
-  const settled = await Promise.allSettled(SOURCES.map(s => getCatalog(s)));
+  const settled = await Promise.allSettled(SOURCES.map(s => getAllCatalog(s)));
   const found = new Map();
   for (let i = 0; i < settled.length; i++) {
     const result = settled[i], source = SOURCES[i];
     if (result.status !== "fulfilled") continue;
-    const metas = Array.isArray(result.value.metas) ? result.value.metas : [];
+    const metas = Array.isArray(result.value) ? result.value : [];
     for (const meta of metas) {
       const match = aliases.get(normalize(meta.name));
       if (!match || !meta.id) continue;
@@ -75,8 +109,8 @@ app.get("/meta/tv/:id.json", async (req,res) => {
 async function findMeta(decoded) {
   const source = SOURCES.find(s => s.id === decoded.s);
   if (!source) return null;
-  const result = await getCatalog(source);
-  return (result.metas || []).find(m => m.id === decoded.i) || null;
+  const metas = await getAllCatalog(source);
+  return metas.find(m => m.id === decoded.i) || null;
 }
 app.get("/stream/tv/:id.json", async (req,res) => {
   try {
