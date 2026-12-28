@@ -23,11 +23,13 @@ async function json(url) {
   if (!r.ok) throw new Error("HTTP " + r.status + " en " + new URL(url).host);
   return r.json();
 }
+function catalogUrl(source, skip = 0) {
+  const baseUrl = urlFor(source.base, "catalog", "tv", source.catalog);
+  return skip ? baseUrl.replace(/\.json$/, "/skip=" + skip + ".json") : baseUrl;
+}
 async function getCatalog(source, skip = 0) {
   // Stremio addons encode pagination in the path, not in a query string.
-  const baseUrl = urlFor(source.base, "catalog", "tv", source.catalog);
-  const url = skip ? baseUrl.replace(/\\.json$/, "/skip=" + skip + ".json") : baseUrl;
-  return json(url);
+  return json(catalogUrl(source, skip));
 }
 
 // Recorre todas las páginas del catálogo de origen. No presupone un tamaño
@@ -101,7 +103,7 @@ app.get("/debug/catalog.json", async (_req,res) => {
       for (let page = 0; page < 20; page++) {
         const result = await getCatalog(source, skip);
         const metas = Array.isArray(result.metas) ? result.metas : [];
-        pages.push({ page: page + 1, skip, count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
+        pages.push({ page: page + 1, skip, url: catalogUrl(source, skip), count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
         if (!metas.length) break;
         const before = ids.size;
         for (const meta of metas) if (meta.id) ids.add(meta.id);
