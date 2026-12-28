@@ -1,17 +1,20 @@
 # Canales latinos – complemento para Mira+ / Stremio
 
-El proyecto implementa un catálogo filtrado mediante una lista blanca en `channels.json`. Consulta los catálogos de NexoTV y Auto-Scraper y reenvía la solicitud de reproducción al complemento de origen.
+## Desplegar gratis en Render
 
-## Archivos
-- `channels.json`: nombres permitidos y sus categorías.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/GYGOSS/canales-latinos)
+
+El servicio usa el plan **Free** de Render. No requiere que tengas un servidor propio ni, según la documentación de Render, tarjeta de crédito. En el primer despliegue tendrás que iniciar sesión o crear una cuenta Render y autorizar el acceso al repositorio GitHub. Revisa que el plan seleccionado sea **Free** antes de aprobar.
+
+**Limitación del plan gratuito:** Render apaga el servicio después de 15 minutos sin tráfico y tarda aproximadamente un minuto en volver a arrancar. No garantiza disponibilidad continua. Tiene 750 horas gratuitas de instancia por espacio de trabajo al mes.
+
+## Estado técnico
+Este repositorio contiene:
+- `channels.json`: lista blanca de canales aprobados y categorías.
 - `server.js`: servidor del complemento (catálogo, metadatos y streams).
-- `render.yaml`: configuración inicial para desplegar en Render.
-- `package.json`: dependencias y comando de inicio.
+- `package.json`: dependencias.
+- `render.yaml`: configuración de despliegue.
 
-## Despliegue requerido
-GitHub almacena el código, pero no ejecuta el complemento. Para usarlo en Mira+ se necesita desplegar como servicio web Node.js 20+ en Render u otro hosting compatible. En Render, crear un nuevo servicio desde este repositorio y usar el blueprint `render.yaml`. Cuando el servicio esté activo, probar primero `/manifest.json` y `/catalog/tv/canales_latinos.json`; luego instalar en Mira+ la URL pública terminada en `/manifest.json`.
+Después de desplegar, hay que probar la URL pública en `/manifest.json` y `/catalog/tv/canales_latinos.json`, y validar la reproducción real. La disponibilidad depende de que NexoTV y Auto-Scraper respondan y permitan solicitudes desde Render. Sus manifiestos no pudieron verificarse desde esta sesión, así que el código aún no está certificado como funcional.
 
-## Fuentes
-Las direcciones base están definidas en `server.js` y pueden cambiarse con las variables `NEXOTV_BASE` y `AUTOSCRAPER_BASE`. El complemento solo mostrará coincidencias exactas normalizadas con la lista blanca. La disponibilidad depende de que los catálogos de origen respondan y permitan solicitudes desde el hosting.
-
-**Estado:** código fuente preparado en GitHub; todavía no desplegado ni validado contra los dos proveedores. No se debe considerar listo para instalar hasta superar esas pruebas.
+El complemento solo debe considerarse listo para instalar en Mira+ después de esas pruebas.
