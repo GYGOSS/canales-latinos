@@ -88,6 +88,31 @@ const manifest = {
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos" }]
 };
+app.get("/debug/catalog.json", async (_req,res) => {
+  const diagnostics = await Promise.all(SOURCES.map(async source => {
+    const pages = [];
+    const ids = new Set();
+    let skip = 0;
+    try {
+      for (let page = 0; page < 20; page++) {
+        const result = await getCatalog(source, skip);
+        const metas = Array.isArray(result.metas) ? result.metas : [];
+        pages.push({ page: page + 1, skip, count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
+        if (!metas.length) break;
+        const before = ids.size;
+        for (const meta of metas) if (meta.id) ids.add(meta.id);
+        if (ids.size === before) break;
+        skip += metas.length;
+      }
+      return { source: source.name, catalog: source.catalog, pages, uniqueIds: ids.size };
+    } catch (e) {
+      return { source: source.name, catalog: source.catalog, pages, error: e.message, uniqueIds: ids.size };
+    }
+  }));
+  const catalog = await collect();
+  res.set("Cache-Control", "no-store");
+  res.json({ diagnostics, matchedApprovedChannels: catalog.length, matchedNames: catalog.map(m => m.name) });
+});
 app.get("/manifest.json", (_req,res) => res.json(manifest));
 app.get("/catalog/tv/canales_latinos.json", async (req,res) => {
   try {
