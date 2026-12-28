@@ -64,24 +64,31 @@ async function getAllCatalog(source) {
 }
 async function collect() {
   const settled = await Promise.allSettled(SOURCES.map(s => getAllCatalog(s)));
-  const grouped = new Map();
+  const found = [];
+
   for (let i = 0; i < settled.length; i++) {
     const result = settled[i], source = SOURCES[i];
     if (result.status !== "fulfilled") continue;
-    for (const meta of (Array.isArray(result.value) ? result.value : [])) {
+    const metas = Array.isArray(result.value) ? result.value : [];
+
+    for (const meta of metas) {
       const match = aliases.get(normalize(meta.name));
       if (!match || !meta.id) continue;
-      if (!grouped.has(match.canonical)) grouped.set(match.canonical, {
-        ...meta, type: "tv", name: match.canonical, genres: [match.category], sourceItems: []
+
+      // Keep every matching catalog entry, even when names repeat or the
+      // same channel exists in both providers. Each entry retains its source.
+      found.push({
+        ...meta,
+        id: Buffer.from(JSON.stringify({ s: source.id, i: meta.id })).toString("base64url"),
+        type: "tv",
+        name: match.canonical,
+        description: [meta.description, "Fuente: " + source.name].filter(Boolean).join(" · "),
+        genres: [match.category]
       });
-      grouped.get(match.canonical).sourceItems.push({ s: source.id, i: meta.id });
     }
   }
-  return [...grouped.values()].map(meta => {
-    const items = meta.sourceItems;
-    delete meta.sourceItems;
-    return { ...meta, id: Buffer.from(JSON.stringify({ items })).toString("base64url") };
-  }).sort((a,b) => a.name.localeCompare(b.name, "es"));
+
+  return found.sort((a,b) => a.name.localeCompare(b.name, "es"));
 }
 
 const manifest = {
@@ -133,38 +140,44 @@ app.get("/catalog/tv/canales_latinos/skip=:skip.json", serveCatalogPage);
 app.get("/meta/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
-    const items = decoded.items || (decoded.s && decoded.i ? [{ s: decoded.s, i: decoded.i }] : []);
-    const originals = await Promise.all(items.map(findMeta));
-    const original = originals.find(Boolean);
+    const original = await findMeta(decoded);
     if (!original) return res.status(404).json({ meta: null });
     const match = aliases.get(normalize(original.name));
-    res.json({ meta: { ...original, id: req.params.id, type: "tv", name: match?.canonical || original.name, genres: match ? [match.category] : original.genres } });
+    const source = SOURCES.find(s => s.id === decoded.s);
+    res.json({ meta: {
+      ...original,
+      id: req.params.id,
+      type: "tv",
+      name: match?.canonical || original.name,
+      description: [original.description, source ? "Fuente: " + source.name : null].filter(Boolean).join(" · "),
+      genres: match ? [match.category] : original.genres
+    } });
   } catch { res.status(404).json({ meta: null }); }
 });
-async function findMeta(item) {
-  const source = SOURCES.find(s => s.id === item.s);
+async function findMeta(decoded) {
+  const source = SOURCES.find(s => s.id === decoded.s);
   if (!source) return null;
   const metas = await getAllCatalog(source);
-  return metas.find(m => m.id === item.i) || null;
+  return metas.find(m => m.id === decoded.i) || null;
 }
 app.get("/stream/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
-    const items = decoded.items || (decoded.s && decoded.i ? [{ s: decoded.s, i: decoded.i }] : []);
-    const settled = await Promise.allSettled(items.map(async item => {
-      const source = SOURCES.find(s => s.id === item.s);
-      if (!source) return [];
-      const result = await json(urlFor(source.base, "stream", "tv", item.i));
-      return (Array.isArray(result.streams) ? result.streams : []).map(stream => ({
-        ...stream,
-        name: (stream.name || "Enlace") + " · " + source.name,
-        description: [source.name, stream.description].filter(Boolean).join(" · ")
-      }));
+    const source = SOURCES.find(s => s.id === decoded.s);
+    if (!source) return res.json({ streams: [] });
+
+    const result = await json(urlFor(source.base, "stream", "tv", decoded.i));
+    const streams = (Array.isArray(result.streams) ? result.streams : []).map(stream => ({
+      ...stream,
+      name: (stream.name || "Enlace") + " · " + source.name,
+      description: [source.name, stream.description].filter(Boolean).join(" · ")
     }));
-    const streams = settled.flatMap(result => result.status === "fulfilled" ? result.value : []);
+
     res.set("Cache-Control", "no-store");
     res.json({ streams });
-  } catch (e) { res.status(502).json({ streams: [], error: e.message }); }
+  } catch (e) {
+    res.status(502).json({ streams: [], error: e.message });
+  }
 });
 app.get("/", (_req,res) => res.type("text").send("Canales latinos addon. Manifest: /manifest.json"));
 app.listen(PORT, () => console.log("Canales latinos addon en puerto " + PORT));
