@@ -62,7 +62,7 @@ async function getAllCatalog(source) {
 }
 async function collect() {
   const settled = await Promise.allSettled(SOURCES.map(s => getAllCatalog(s)));
-  const found = new Map();
+  const found = [];
   for (let i = 0; i < settled.length; i++) {
     const result = settled[i], source = SOURCES[i];
     if (result.status !== "fulfilled") continue;
@@ -70,13 +70,18 @@ async function collect() {
     for (const meta of metas) {
       const match = aliases.get(normalize(meta.name));
       if (!match || !meta.id) continue;
-      const key = normalize(match.canonical);
-      const existing = found.get(key);
-      const entry = { ...meta, id: Buffer.from(JSON.stringify({s:source.id,i:meta.id})).toString("base64url"), type:"tv", name:match.canonical, genres:[match.category] };
-      if (!existing || (!existing.poster && entry.poster)) found.set(key, entry);
+      // Preserve repeated channels and separate source entries. Do not merge
+      // matching names from NexoTV and Auto-Scraper into a single item.
+      found.push({
+        ...meta,
+        id: Buffer.from(JSON.stringify({s:source.id,i:meta.id})).toString("base64url"),
+        type: "tv",
+        name: match.canonical,
+        genres: [match.category]
+      });
     }
   }
-  return [...found.values()].sort((a,b) => a.name.localeCompare(b.name, "es"));
+  return found.sort((a,b) => a.name.localeCompare(b.name, "es"));
 }
 const manifest = {
   id: "community.canaleslatinos",
