@@ -14,9 +14,42 @@ const SOURCES = [
 ];
 const normalize = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 const aliases = new Map();
-for (const [category, names] of Object.entries(CHANNELS)) for (const name of names) aliases.set(normalize(name), { category, canonical: name });
+const approvedNames = [];
+for (const [category, names] of Object.entries(CHANNELS)) {
+  for (const name of names) {
+    aliases.set(normalize(name), { category, canonical: name });
+    approvedNames.push({ category, canonical: name, key: normalize(name) });
+  }
+}
 aliases.set(normalize("DirecTV Sports"), {category:"Deportes",canonical:"DirecTV Sports / DSports"});
 aliases.set(normalize("DSports"), {category:"Deportes",canonical:"DirecTV Sports / DSports"});
+
+// Variantes conocidas que pertenecen al mismo canal principal.
+// Se conservan como entradas independientes; solo se agrupan bajo el nombre
+// principal para que no desaparezcan del catálogo.
+for (const variant of ["Cinemax Classics", "Cinemax Hits", "Cinemax Latin America", "Cinemax Latinoamerica"]) {
+  aliases.set(normalize(variant), { category:"Películas y series", canonical:"Cinemax" });
+}
+
+// Reconoce variantes regionales aunque el proveedor escriba "Latin America",
+// "Latinoamérica" o "Latinoamerica" (con o sin espacios, tildes o signos).
+// Solo se acepta cuando el nombre empieza por un canal de la lista aprobada;
+// así se evitan coincidencias accidentales como canales locales Canal 56.
+function resolveChannel(name) {
+  const key = normalize(name);
+  const exact = aliases.get(key);
+  if (exact) return exact;
+  const regional = approvedNames
+    .filter(item => key.startsWith(item.key))
+    .sort((a, b) => b.key.length - a.key.length);
+  for (const item of regional) {
+    const suffix = key.slice(item.key.length);
+    if (suffix.includes("latinamerica") || suffix.includes("latinoamerica")) {
+      return { category: item.category, canonical: item.canonical };
+    }
+  }
+  return null;
+}
 const urlFor = (base, resource, type, id) => base.replace(/\/$/, "") + "/" + resource + "/" + type + "/" + encodeURIComponent(id) + ".json";
 async function json(url) {
   const r = await fetch(url, { headers: { "User-Agent": "CanalesLatinos-Stremio/1.0", "Accept": "application/json" }, signal: AbortSignal.timeout(18000) });
@@ -72,7 +105,7 @@ async function collect() {
     const metas = Array.isArray(result.value) ? result.value : [];
 
     for (const meta of metas) {
-      const match = aliases.get(normalize(meta.name));
+      const match = resolveChannel(meta.name);
       if (!match || !meta.id) continue;
 
       // Keep every matching catalog entry, even when names repeat or the
@@ -178,7 +211,7 @@ app.get("/meta/tv/:id.json", async (req,res) => {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
     const original = await findMeta(decoded);
     if (!original) return res.status(404).json({ meta: null });
-    const match = aliases.get(normalize(original.name));
+    const match = resolveChannel(original.name);
     const source = SOURCES.find(s => s.id === decoded.s);
     res.json({ meta: {
       ...original,
