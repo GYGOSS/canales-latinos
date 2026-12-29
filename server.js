@@ -194,7 +194,7 @@ const manifest = {
   id: "community.canaleslatinos",
   version: "1.0.0",
   name: "Canales latinos",
-  description: "Catálogo filtrado exclusivamente a la lista aprobada, usando NexoTV y Auto-Scraper.",
+  description: "Catálogo filtrado a la lista aprobada, con fuentes NexoTV, Auto-Scraper e IPTV-org.",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
@@ -259,6 +259,20 @@ app.get("/debug/problem-channels.json", async (_req,res) => {
   }));
   res.set("Cache-Control", "no-store");
   res.json({ checks });
+});
+app.get("/debug/iptvorg.json", async (_req,res) => {
+  try {
+    const entries = await getIptvOrgEntries();
+    res.set("Cache-Control", "no-store");
+    res.json({
+      source: "IPTV-org",
+      playlists: IPTV_ORG_PLAYLISTS,
+      matchedEntries: entries.length,
+      channels: entries.map(entry => ({ name:entry.name, description:entry.description, id:entry.id }))
+    });
+  } catch (e) {
+    res.status(502).json({ source:"IPTV-org", error:e.message, matchedEntries:0 });
+  }
 });
 app.get("/manifest.json", (_req,res) => res.json(manifest));
 async function serveCatalogPage(req, res) {
