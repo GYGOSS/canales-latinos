@@ -154,7 +154,7 @@ async function getIptvOrgEntries() {
   iptvOrgCache.expiresAt = Date.now() + 10 * 60_000;
   return matched;
 }
-\nasync function collect() {
+async function collect() {
   const settled = await Promise.allSettled(SOURCES.map(s => getAllCatalog(s)));
   const found = [];
 
