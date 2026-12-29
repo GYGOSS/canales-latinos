@@ -208,26 +208,60 @@ app.get("/debug/catalog.json", async (_req,res) => {
   const diagnostics = await Promise.all(SOURCES.map(async source => {
     const pages = [];
     const ids = new Set();
+    const names = [];
     let skip = 0;
     try {
       for (let page = 0; page < 20; page++) {
         const result = await getCatalog(source, skip);
         const metas = Array.isArray(result.metas) ? result.metas : [];
-        pages.push({ page: page + 1, skip, url: catalogUrl(source, skip), count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
-        if (!metas.length) break;
-        const before = ids.size;
-        for (const meta of metas) if (meta.id) ids.add(meta.id);
-        if (ids.size === before) break;
+        pages.push({ page: page + 1, skip, count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
+        for (const meta of metas) {
+          if (meta.id) ids.add(meta.id);
+          if (meta.name && !isGeoBlocked(meta.name, meta.description) && resolveChannel(meta.name)) names.push(meta.name);
+        }
+        if (!metas.length || metas.length < 100) break;
         skip += metas.length;
       }
-      return { source: source.name, catalog: source.catalog, pages, uniqueIds: ids.size };
+      const nameCounts = {};
+      for (const name of names) nameCounts[name] = (nameCounts[name] || 0) + 1;
+      return {
+        source: source.name,
+        catalog: source.catalog,
+        pages,
+        totalEntries: names.length,
+        uniqueIds: ids.size,
+        uniqueNames: Object.keys(nameCounts).length,
+        repeatedEntries: Object.values(nameCounts).reduce((sum, count) => sum + Math.max(0, count - 1), 0)
+      };
     } catch (e) {
-      return { source: source.name, catalog: source.catalog, pages, error: e.message, uniqueIds: ids.size };
+      return { source: source.name, catalog: source.catalog, pages, error: e.message, totalEntries: names.length, uniqueIds: ids.size };
     }
   }));
+  let iptvOrg;
+  try {
+    const entries = await getIptvOrgEntries();
+    const counts = {};
+    for (const entry of entries) counts[entry.name] = (counts[entry.name] || 0) + 1;
+    iptvOrg = {
+      source: "IPTV-org",
+      totalEntries: entries.length,
+      uniqueNames: Object.keys(counts).length,
+      repeatedEntries: Object.values(counts).reduce((sum, count) => sum + Math.max(0, count - 1), 0),
+      sample: entries.slice(0, 10).map(entry => entry.name)
+    };
+  } catch (e) {
+    iptvOrg = { source: "IPTV-org", error: e.message, totalEntries: 0 };
+  }
   const catalog = await collect();
   res.set("Cache-Control", "no-store");
-  res.json({ diagnostics, matchedApprovedChannels: catalog.length, matchedNames: catalog.map(m => m.name) });
+  res.json({
+    diagnosticVersion: "per-source-v2",
+    note: "Los conteos indican entradas encontradas; no verifican que los enlaces reproduzcan.",
+    diagnostics,
+    iptvOrg,
+    matchedApprovedChannels: catalog.length,
+    matchedNames: catalog.map(meta => meta.name)
+  });
 });
 app.get("/debug/problem-channels.json", async (_req,res) => {
   const targets = ["adultswim", "bitme", "canal5", "cinemax"];
