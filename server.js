@@ -16,7 +16,8 @@ const SOURCES = [
 const IPTV_ORG_PLAYLISTS = [
   "https://iptv-org.github.io/iptv/regions/latam.m3u",
   "https://iptv-org.github.io/iptv/regions/hispam.m3u",
-  "https://iptv-org.github.io/iptv/regions/lac.m3u"
+  "https://iptv-org.github.io/iptv/regions/lac.m3u",
+  "https://iptv-org.github.io/iptv/streams/us.m3u"
 ];
 const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
@@ -138,14 +139,11 @@ async function getIptvOrgEntries() {
   const entries = [];
   for (const result of results) if (result.status === "fulfilled") entries.push(...result.value);
   const matched = [];
-  const seenIptvOrg = new Set();
   for (const entry of entries) {
     const match = resolveChannel(entry.name);
     if (!match) continue;
     const id = Buffer.from(JSON.stringify({ s:"iptvorg", u:entry.url, n:entry.name, c:match.canonical, g:match.category })).toString("base64url");
-    // Regional playlists can overlap; remove only exact duplicate entries.
-    if (seenIptvOrg.has(id)) continue;
-    seenIptvOrg.add(id);
+    // Keep every playlist entry, including repeated URLs and overlapping lists.
     matched.push({
       id, type:"tv", name:entry.name,
       poster:entry.logo || undefined,
@@ -198,7 +196,7 @@ const manifest = {
   id: "community.canaleslatinos",
   version: "1.0.0",
   name: "Canales latinos",
-  description: "Catálogo filtrado a la lista aprobada, con fuentes NexoTV, Auto-Scraper e IPTV-org.",
+  description: "Catálogo filtrado a la lista aprobada, con fuentes NexoTV, Auto-Scraper e IPTV-org (incluye señales de Estados Unidos).",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
