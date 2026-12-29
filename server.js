@@ -105,7 +105,7 @@ async function getAllCatalog(source) {
 }
 
 function parseM3U(text) {
-  const lines = String(text || "").split(/\\r?\\n/);
+  const lines = String(text || "").split(/\r?\n/);
   const entries = [];
   let pending = null;
   for (const line of lines) {
@@ -114,7 +114,7 @@ function parseM3U(text) {
       const attrs = comma >= 0 ? line.slice(0, comma) : line;
       const display = comma >= 0 ? line.slice(comma + 1).trim() : "";
       const getAttr = key => {
-        const match = attrs.match(new RegExp('(?:^|\\\\s)' + key + '="([^"]*)"', "i"));
+        const match = attrs.match(new RegExp('(?:^|\\s)' + key + '="([^"]*)"', "i"));
         return match ? match[1] : "";
       };
       pending = { name: getAttr("tvg-name") || display, logo: getAttr("tvg-logo"), group: getAttr("group-title") };
