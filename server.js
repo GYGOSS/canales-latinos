@@ -21,6 +21,7 @@ const IPTV_ORG_PLAYLISTS = [
 ];
 const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
+const isGeoBlocked = (...values) => values.some(value => /geo[\s_-]*blocked/i.test(String(value || "")));
 const normalize = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 const aliases = new Map();
 const approvedNames = [];
@@ -140,6 +141,7 @@ async function getIptvOrgEntries() {
   for (const result of results) if (result.status === "fulfilled") entries.push(...result.value);
   const matched = [];
   for (const entry of entries) {
+    if (isGeoBlocked(entry.name, entry.group)) continue;
     const match = resolveChannel(entry.name);
     if (!match) continue;
     const id = Buffer.from(JSON.stringify({ s:"iptvorg", u:entry.url, n:entry.name, c:match.canonical, g:match.category })).toString("base64url");
@@ -166,6 +168,7 @@ async function collect() {
     const metas = Array.isArray(result.value) ? result.value : [];
 
     for (const meta of metas) {
+      if (isGeoBlocked(meta.name, meta.description)) continue;
       const match = resolveChannel(meta.name);
       if (!match || !meta.id) continue;
 
@@ -328,6 +331,7 @@ app.get("/stream/tv/:id.json", async (req,res) => {
     const result = await json(urlFor(source.base, "stream", "tv", decoded.i));
     const streams = (Array.isArray(result.streams) ? result.streams : [])
       .filter(stream => {
+        if (isGeoBlocked(stream.name, stream.description)) return false;
         try {
           const u = new URL(stream.url);
           return ["http:", "https:"].includes(u.protocol) && u.hostname !== "example.com" && !u.hostname.endsWith(".example.com");
