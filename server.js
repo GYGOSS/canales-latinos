@@ -125,6 +125,42 @@ app.get("/debug/catalog.json", async (_req,res) => {
   res.set("Cache-Control", "no-store");
   res.json({ diagnostics, matchedApprovedChannels: catalog.length, matchedNames: catalog.map(m => m.name) });
 });
+app.get("/debug/problem-channels.json", async (_req,res) => {
+  const targets = ["adultswim", "bitme", "canal5", "cinemax"];
+  const checks = await Promise.all(SOURCES.map(async source => {
+    try {
+      const metas = await getAllCatalog(source);
+      const selected = metas.filter(meta => {
+        const n = normalize(meta.name);
+        return targets.some(target => n.includes(target) || target.includes(n));
+      });
+      const entries = await Promise.all(selected.map(async meta => {
+        try {
+          const result = await json(urlFor(source.base, "stream", "tv", meta.id));
+          const streams = Array.isArray(result.streams) ? result.streams : [];
+          return {
+            channel: meta.name,
+            id: meta.id,
+            streamCount: streams.length,
+            streams: streams.map(stream => ({
+              name: stream.name || "Enlace",
+              description: stream.description || "",
+              urlHost: (() => { try { return new URL(stream.url).host; } catch { return ""; } })(),
+              notWebReady: stream.behaviorHints?.notWebReady === true
+            }))
+          };
+        } catch (e) {
+          return { channel: meta.name, id: meta.id, streamError: e.message };
+        }
+      }));
+      return { source: source.name, matchedEntries: entries.length, entries };
+    } catch (e) {
+      return { source: source.name, error: e.message, entries: [] };
+    }
+  }));
+  res.set("Cache-Control", "no-store");
+  res.json({ checks });
+});
 app.get("/manifest.json", (_req,res) => res.json(manifest));
 async function serveCatalogPage(req, res) {
   try {
