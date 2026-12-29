@@ -138,10 +138,14 @@ async function getIptvOrgEntries() {
   const entries = [];
   for (const result of results) if (result.status === "fulfilled") entries.push(...result.value);
   const matched = [];
+  const seenIptvOrg = new Set();
   for (const entry of entries) {
     const match = resolveChannel(entry.name);
     if (!match) continue;
     const id = Buffer.from(JSON.stringify({ s:"iptvorg", u:entry.url, n:entry.name, c:match.canonical, g:match.category })).toString("base64url");
+    // Regional playlists can overlap; remove only exact duplicate entries.
+    if (seenIptvOrg.has(id)) continue;
+    seenIptvOrg.add(id);
     matched.push({
       id, type:"tv", name:entry.name,
       poster:entry.logo || undefined,
