@@ -102,7 +102,7 @@ async function getAllCatalog(source) {
     skip += metas.length;
   }
 
-  sourceCatalogCache.set(source.id, { metas: all, expiresAt: Date.now() + (source.id === "auto" ? 10 * 60_000 : 60_000) });
+  sourceCatalogCache.set(source.id, { metas: all, expiresAt: Date.now() + 60_000 });
   return all;
 }
 
@@ -209,16 +209,18 @@ app.get("/debug/catalog.json", async (_req,res) => {
     const pages = [];
     const ids = new Set();
     const names = [];
+    let skip = 0;
     try {
-      // Reuse the source cache instead of making another full set of provider requests.
-      const allMetas = await getAllCatalog(source);
-      for (let offset = 0, page = 0; offset < allMetas.length; offset += 100, page++) {
-        const metas = allMetas.slice(offset, offset + 100);
-        pages.push({ page: page + 1, skip: offset, count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
+      for (let page = 0; page < 20; page++) {
+        const result = await getCatalog(source, skip);
+        const metas = Array.isArray(result.metas) ? result.metas : [];
+        pages.push({ page: page + 1, skip, count: metas.length, sample: metas.slice(0, 5).map(m => m.name) });
         for (const meta of metas) {
           if (meta.id) ids.add(meta.id);
-          if (meta.name && (source.id !== "nexo" || !isGeoBlocked(meta.name, meta.description)) && resolveChannel(meta.name)) names.push(meta.name);
+          if (meta.name && !isGeoBlocked(meta.name, meta.description) && resolveChannel(meta.name)) names.push(meta.name);
         }
+        if (!metas.length || metas.length < 100) break;
+        skip += metas.length;
       }
       const nameCounts = {};
       for (const name of names) nameCounts[name] = (nameCounts[name] || 0) + 1;
