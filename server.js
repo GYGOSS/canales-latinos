@@ -317,7 +317,7 @@ app.get("/stream/tv/:id.json", async (req,res) => {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
     if (decoded.s === "iptvorg") {
       const url = new URL(decoded.u);
-      if (!["http:", "https:"].includes(url.protocol) || /(^|\\.)example\\.com$/i.test(url.hostname)) return res.json({ streams:[] });
+      if (!["http:", "https:"].includes(url.protocol) || url.hostname === "example.com" || url.hostname.endsWith(".example.com")) return res.json({ streams:[] });
       return res.json({ streams:[{ name:decoded.n + " · IPTV-org", description:"Fuente: IPTV-org", url:url.href }] });
     }
     const source = SOURCES.find(s => s.id === decoded.s);
@@ -328,7 +328,7 @@ app.get("/stream/tv/:id.json", async (req,res) => {
       .filter(stream => {
         try {
           const u = new URL(stream.url);
-          return ["http:", "https:"].includes(u.protocol) && !/(^|\\.)example\\.com$/i.test(u.hostname);
+          return ["http:", "https:"].includes(u.protocol) && u.hostname !== "example.com" && !u.hostname.endsWith(".example.com");
         } catch { return false; }
       })
       .map(stream => ({
