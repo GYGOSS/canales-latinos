@@ -143,7 +143,7 @@ async function getIptvOrgEntries() {
     if (!match) continue;
     const id = Buffer.from(JSON.stringify({ s:"iptvorg", u:entry.url, n:entry.name, c:match.canonical, g:match.category })).toString("base64url");
     matched.push({
-      id, type:"tv", name:match.canonical,
+      id, type:"tv", name:entry.name,
       poster:entry.logo || undefined,
       description:"Fuente: IPTV-org · Variante: " + entry.name,
       genres:[match.category]
@@ -173,7 +173,7 @@ async function collect() {
         ...meta,
         id: Buffer.from(JSON.stringify({ s: source.id, i: meta.id })).toString("base64url"),
         type: "tv",
-        name: match.canonical,
+        name: meta.name,
         description: [meta.description, "Fuente: " + source.name].filter(Boolean).join(" · "),
         genres: [match.category]
       });
@@ -290,7 +290,7 @@ app.get("/meta/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
     if (decoded.s === "iptvorg") {
-      return res.json({ meta: { id:req.params.id, type:"tv", name:decoded.c, description:"Fuente: IPTV-org · Variante: " + decoded.n, genres:[decoded.g] } });
+      return res.json({ meta: { id:req.params.id, type:"tv", name:decoded.n, description:"Fuente: IPTV-org", genres:[decoded.g] } });
     }
     const original = await findMeta(decoded);
     if (!original) return res.status(404).json({ meta: null });
@@ -300,7 +300,7 @@ app.get("/meta/tv/:id.json", async (req,res) => {
       ...original,
       id: req.params.id,
       type: "tv",
-      name: match?.canonical || original.name,
+      name: original.name,
       description: [original.description, source ? "Fuente: " + source.name : null].filter(Boolean).join(" · "),
       genres: match ? [match.category] : original.genres
     } });
