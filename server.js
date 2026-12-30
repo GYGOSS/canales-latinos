@@ -23,7 +23,7 @@ const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
 const EXTERNAL_SOURCES = [
   { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" },
-  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:"https://m3u.cl/lista/LATAM.m3u" },
+  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:process.env.M3UCL_BRIDGE_URL || "https://m3u.cl/lista/LATAM.m3u" },
   { id:"teleonline", name:"Teleonline", kind:"json", url:"https://teleonline.github.io/listas/tv.json" }
 ];
 const externalCache = { expiresAt:0, entries:[] };
