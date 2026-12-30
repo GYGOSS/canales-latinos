@@ -272,6 +272,38 @@ const manifest = {
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
 };
+async function diagnoseExternalSources() {
+  return Promise.all(EXTERNAL_SOURCES.map(async source => {
+    try {
+      const response = await fetch(source.url, { headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" }, signal:AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      let entries = [];
+      if (source.kind === "m3u") entries = parseM3U(await response.text());
+      else {
+        const data = await response.json();
+        const visit = value => {
+          if (!value || typeof value !== "object") return;
+          if (Array.isArray(value)) { for (const item of value) visit(item); return; }
+          if (typeof value.name === "string" && Array.isArray(value.options)) {
+            for (const option of value.options) {
+              if (!option || typeof option.url !== "string") continue;
+              try { const url = new URL(option.url); if (["http:","https:"].includes(url.protocol)) entries.push({name:value.name,url:url.href}); } catch {}
+            }
+            return;
+          }
+          for (const child of Object.values(value)) visit(child);
+        };
+        visit(data);
+      }
+      const matched = entries.filter(entry => resolveChannel(entry.name));
+      const counts = {};
+      for (const entry of matched) counts[entry.name] = (counts[entry.name] || 0) + 1;
+      return { source:source.name, url:source.url, kind:source.kind, status:"ok", totalEntries:entries.length, matchedEntries:matched.length, uniqueNames:Object.keys(counts).length, repeatedEntries:Object.values(counts).reduce((sum,count)=>sum+Math.max(0,count-1),0), sample:matched.slice(0,10).map(entry=>entry.name) };
+    } catch (error) {
+      return { source:source.name, url:source.url, kind:source.kind, status:"error", error:error?.message || String(error), totalEntries:0, matchedEntries:0, uniqueNames:0, repeatedEntries:0, sample:[] };
+    }
+  }));
+}
 app.get("/debug/catalog.json", async (_req,res) => {
   const diagnostics = await Promise.all(SOURCES.map(async source => {
     const pages = [];
@@ -320,13 +352,15 @@ app.get("/debug/catalog.json", async (_req,res) => {
   } catch (e) {
     iptvOrg = { source: "IPTV-org", error: e.message, totalEntries: 0 };
   }
+  const externalSources = await diagnoseExternalSources();
   const catalog = await collect();
   res.set("Cache-Control", "no-store");
   res.json({
-    diagnosticVersion: "per-source-v2",
+    diagnosticVersion: "per-source-v3",
     note: "Los conteos indican entradas encontradas; no verifican que los enlaces reproduzcan.",
     diagnostics,
     iptvOrg,
+    externalSources,
     matchedApprovedChannels: catalog.length,
     matchedNames: catalog.map(meta => meta.name)
   });
