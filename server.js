@@ -112,6 +112,46 @@ async function getAllCatalog(source) {
   return all;
 }
 
+async function fetchExternalSource(source) {
+  const baseHeaders = {
+    "User-Agent": "CanalesLatinos/1.0",
+    "Accept": source.kind === "json" ? "application/json" : "*/*"
+  };
+  const attempts = source.id === "m3ucl"
+    ? [
+        { url: source.url, headers: baseHeaders },
+        { url: source.url, headers: {
+            ...baseHeaders,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Referer": "https://m3u.cl/",
+            "Origin": "https://m3u.cl"
+          } },
+        { url: source.url.replace("https://m3u.cl/", "https://www.m3u.cl/"), headers: {
+            ...baseHeaders,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Referer": "https://www.m3u.cl/",
+            "Origin": "https://www.m3u.cl"
+          } }
+      ]
+    : [{ url: source.url, headers: baseHeaders }];
+
+  let lastError;
+  for (const attempt of attempts) {
+    try {
+      const response = await fetch(attempt.url, {
+        headers: attempt.headers,
+        signal: AbortSignal.timeout(30000)
+      });
+      if (response.ok) return response;
+      lastError = new Error("HTTP " + response.status);
+      if (response.status !== 403 && response.status !== 429) break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("No se pudo obtener la fuente");
+}
+
 function parseM3U(text) {
   const lines = String(text || "").split(/\r?\n/);
   const entries = [];
@@ -176,11 +216,7 @@ async function getIptvOrgEntries() {
 async function getExternalEntries() {
   if (externalCache.expiresAt > Date.now()) return externalCache.entries;
   const settled = await Promise.allSettled(EXTERNAL_SOURCES.map(async source => {
-    const response = await fetch(source.url, {
-      headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" },
-      signal:AbortSignal.timeout(30000)
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
+    const response = await fetchExternalSource(source);
     if (source.kind === "m3u") return { source, entries:parseM3U(await response.text()) };
     const data = await response.json(), entries = [];
     const visit = value => {
@@ -275,8 +311,7 @@ const manifest = {
 async function diagnoseExternalSources() {
   return Promise.all(EXTERNAL_SOURCES.map(async source => {
     try {
-      const response = await fetch(source.url, { headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" }, signal:AbortSignal.timeout(30000) });
-      if (!response.ok) throw new Error("HTTP " + response.status);
+      const response = await fetchExternalSource(source);
       let entries = [];
       if (source.kind === "m3u") entries = parseM3U(await response.text());
       else {
