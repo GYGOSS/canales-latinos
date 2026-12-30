@@ -21,6 +21,12 @@ const IPTV_ORG_PLAYLISTS = [
 ];
 const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
+const EXTERNAL_SOURCES = [
+  { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" },
+  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:"https://m3u.cl/lista/LATAM.m3u" },
+  { id:"teleonline", name:"Teleonline", kind:"json", url:"https://teleonline.github.io/listas/tv.json" }
+];
+const externalCache = { expiresAt:0, entries:[] };
 const isGeoBlocked = (...values) => values.some(value => /geo[\s_-]*blocked/i.test(String(value || "")));
 const normalize = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 const aliases = new Map();
@@ -110,7 +116,8 @@ function parseM3U(text) {
   const lines = String(text || "").split(/\r?\n/);
   const entries = [];
   let pending = null;
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
     if (line.startsWith("#EXTINF:")) {
       const comma = line.indexOf(",");
       const attrs = comma >= 0 ? line.slice(0, comma) : line;
@@ -119,11 +126,19 @@ function parseM3U(text) {
         const match = attrs.match(new RegExp('(?:^|\\s)' + key + '="([^"]*)"', "i"));
         return match ? match[1] : "";
       };
-      pending = { name: getAttr("tvg-name") || display, logo: getAttr("tvg-logo"), group: getAttr("group-title") };
-    } else if (pending && line.trim() && !line.trim().startsWith("#")) {
+      pending = { name:getAttr("tvg-name") || display, logo:getAttr("tvg-logo"), group:getAttr("group-title"), headers:{} };
+    } else if (pending && line.startsWith("#EXTVLCOPT:")) {
+      const directive = line.slice("#EXTVLCOPT:".length);
+      const split = directive.indexOf("=");
+      if (split > 0) {
+        const key = directive.slice(0, split).toLowerCase(), value = directive.slice(split + 1);
+        if (key === "http-referrer") pending.headers.Referer = value;
+        if (key === "http-user-agent") pending.headers["User-Agent"] = value;
+      }
+    } else if (pending && line && !line.startsWith("#")) {
       try {
-        const url = new URL(line.trim());
-        if (url.protocol === "http:" || url.protocol === "https:") entries.push({ ...pending, url: url.href });
+        const url = new URL(line);
+        if (["http:","https:"].includes(url.protocol)) entries.push({ ...pending, url:url.href });
       } catch {}
       pending = null;
     }
@@ -158,6 +173,57 @@ async function getIptvOrgEntries() {
   iptvOrgCache.expiresAt = Date.now() + 10 * 60_000;
   return matched;
 }
+async function getExternalEntries() {
+  if (externalCache.expiresAt > Date.now()) return externalCache.entries;
+  const settled = await Promise.allSettled(EXTERNAL_SOURCES.map(async source => {
+    const response = await fetch(source.url, {
+      headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" },
+      signal:AbortSignal.timeout(30000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    if (source.kind === "m3u") return { source, entries:parseM3U(await response.text()) };
+    const data = await response.json(), entries = [];
+    const visit = value => {
+      if (!value || typeof value !== "object") return;
+      if (Array.isArray(value)) { for (const item of value) visit(item); return; }
+      if (typeof value.name === "string" && Array.isArray(value.options)) {
+        for (const option of value.options) {
+          if (!option || typeof option.url !== "string") continue;
+          try {
+            const url = new URL(option.url);
+            if (!["http:","https:"].includes(url.protocol)) continue;
+            entries.push({ name:value.name, logo:value.logo || "", url:url.href,
+              headers:option.headers && typeof option.headers === "object" ? option.headers : {} });
+          } catch {}
+        }
+        return;
+      }
+      for (const child of Object.values(value)) visit(child);
+    };
+    visit(data);
+    return { source, entries };
+  }));
+  const matched = [];
+  for (let i=0; i<settled.length; i++) {
+    const result=settled[i];
+    if (result.status!=="fulfilled") {
+      console.error(EXTERNAL_SOURCES[i].name+" no disponible:",result.reason?.message||"error");
+      continue;
+    }
+    const {source,entries}=result.value;
+    for (const entry of entries) {
+      const match=resolveChannel(entry.name);
+      if (!match || !entry.url) continue;
+      const id=Buffer.from(JSON.stringify({s:source.id,u:entry.url,n:entry.name,c:match.canonical,g:match.category,l:entry.logo||"",h:entry.headers||{}})).toString("base64url");
+      matched.push({id,type:"tv",name:entry.name,poster:entry.logo||undefined,
+        description:"Fuente: "+source.name+" · Variante: "+entry.name,genres:[match.category]});
+    }
+  }
+  externalCache.entries=matched;
+  externalCache.expiresAt=Date.now()+10*60_000;
+  return matched;
+}
+
 async function collect() {
   const settled = await Promise.allSettled(SOURCES.map(s => getAllCatalog(s)));
   const found = [];
@@ -192,6 +258,8 @@ async function collect() {
     console.error("IPTV-org no disponible:", e.message);
   }
 
+  try { found.push(...await getExternalEntries()); }
+  catch (e) { console.error("Fuentes adicionales no disponibles:",e.message); }
   return found.sort((a,b) => a.name.localeCompare(b.name, "es"));
 }
 
@@ -199,7 +267,7 @@ const manifest = {
   id: "community.canaleslatinos",
   version: "1.0.0",
   name: "Canales latinos",
-  description: "Catálogo filtrado a la lista aprobada, con fuentes NexoTV, Auto-Scraper e IPTV-org (incluye señales de Estados Unidos).",
+  description: "Catálogo limitado a la lista aprobada. Fuentes: NexoTV, Auto-Scraper, IPTV-org, IPTV Nexus, M3U.CL y Teleonline.",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
@@ -328,8 +396,9 @@ app.get("/catalog/tv/canales_latinos/skip=:skip.json", serveCatalogPage);
 app.get("/meta/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
-    if (decoded.s === "iptvorg") {
-      return res.json({ meta: { id:req.params.id, type:"tv", name:decoded.n, description:"Fuente: IPTV-org", genres:[decoded.g] } });
+    if (decoded.s === "iptvorg" || EXTERNAL_SOURCES.some(source => source.id === decoded.s)) {
+      const source=decoded.s==="iptvorg"?{name:"IPTV-org"}:EXTERNAL_SOURCES.find(item=>item.id===decoded.s);
+      return res.json({meta:{id:req.params.id,type:"tv",name:decoded.n,poster:decoded.l||undefined,description:"Fuente: "+source.name,genres:[decoded.g]}});
     }
     const original = await findMeta(decoded);
     if (!original) return res.status(404).json({ meta: null });
@@ -354,10 +423,15 @@ async function findMeta(decoded) {
 app.get("/stream/tv/:id.json", async (req,res) => {
   try {
     const decoded = JSON.parse(Buffer.from(req.params.id, "base64url").toString("utf8"));
-    if (decoded.s === "iptvorg") {
-      const url = new URL(decoded.u);
-      if (!["http:", "https:"].includes(url.protocol) || url.hostname === "example.com" || url.hostname.endsWith(".example.com")) return res.json({ streams:[] });
-      return res.json({ streams:[{ name:decoded.n + " · IPTV-org", description:"Fuente: IPTV-org", url:url.href }] });
+    if (decoded.s === "iptvorg" || EXTERNAL_SOURCES.some(source => source.id === decoded.s)) {
+      const source=decoded.s==="iptvorg"?{name:"IPTV-org"}:EXTERNAL_SOURCES.find(item=>item.id===decoded.s);
+      const url=new URL(decoded.u);
+      if (!["http:","https:"].includes(url.protocol)||url.hostname==="example.com"||url.hostname.endsWith(".example.com")) return res.json({streams:[]});
+      const headers=decoded.h&&typeof decoded.h==="object"?decoded.h:{}, proxyHeaders={};
+      if(headers.Referer||headers.referer)proxyHeaders.Referer=headers.Referer||headers.referer;
+      if(headers["User-Agent"]||headers["user-agent"])proxyHeaders["User-Agent"]=headers["User-Agent"]||headers["user-agent"];
+      return res.json({streams:[{name:decoded.n+" · "+source.name,description:"Fuente: "+source.name,url:url.href,
+        ...(Object.keys(proxyHeaders).length?{behaviorHints:{proxyHeaders:{request:proxyHeaders}}}:{})}]});
     }
     const source = SOURCES.find(s => s.id === decoded.s);
     if (!source) return res.json({ streams: [] });
