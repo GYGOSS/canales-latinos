@@ -23,7 +23,6 @@ const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
 const EXTERNAL_SOURCES = [
   { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" },
-  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:"https://m3u.cl/lista/LATAM.m3u" },
   { id:"teleonline", name:"Teleonline", kind:"json", url:"https://teleonline.github.io/listas/tv.json" }
 ];
 const externalCache = { expiresAt:0, entries:[] };
@@ -117,23 +116,7 @@ async function fetchExternalSource(source) {
     "User-Agent": "CanalesLatinos/1.0",
     "Accept": source.kind === "json" ? "application/json" : "*/*"
   };
-  const attempts = source.id === "m3ucl"
-    ? [
-        { url: source.url, headers: baseHeaders },
-        { url: source.url, headers: {
-            ...baseHeaders,
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "Referer": "https://m3u.cl/",
-            "Origin": "https://m3u.cl"
-          } },
-        { url: source.url.replace("https://m3u.cl/", "https://www.m3u.cl/"), headers: {
-            ...baseHeaders,
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "Referer": "https://www.m3u.cl/",
-            "Origin": "https://www.m3u.cl"
-          } }
-      ]
-    : [{ url: source.url, headers: baseHeaders }];
+  const attempts = [{ url: source.url, headers: baseHeaders }];
 
   let lastError;
   for (const attempt of attempts) {
@@ -303,7 +286,7 @@ const manifest = {
   id: "community.canaleslatinos",
   version: "1.0.0",
   name: "Canales latinos",
-  description: "Catálogo limitado a la lista aprobada. Fuentes: NexoTV, Auto-Scraper, IPTV-org, IPTV Nexus, M3U.CL y Teleonline.",
+  description: "Catálogo limitado a la lista aprobada. Fuentes: NexoTV, Auto-Scraper, IPTV-org, IPTV Nexus y Teleonline.",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
