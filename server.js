@@ -23,7 +23,7 @@ const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
 const EXTERNAL_SOURCES = [
   { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" },
-  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:"https://m3u.cl/lista/LATAM.m3u" },
+  { id:"m3ucl", name:"M3U.CL", kind:"m3u", url:"https://m3u.cl/lista/LATAM.m3u", headers:{ "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept":"application/vnd.apple.mpegurl,audio/x-mpegurl,text/plain,*/*", "Referer":"https://m3u.cl/v2/lista/latam" } },
   { id:"teleonline", name:"Teleonline", kind:"json", url:"https://teleonline.github.io/listas/tv.json" }
 ];
 const externalCache = { expiresAt:0, entries:[] };
@@ -177,7 +177,7 @@ async function getExternalEntries() {
   if (externalCache.expiresAt > Date.now()) return externalCache.entries;
   const settled = await Promise.allSettled(EXTERNAL_SOURCES.map(async source => {
     const response = await fetch(source.url, {
-      headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" },
+      headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*", ...(source.headers || {}) },
       signal:AbortSignal.timeout(30000)
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -275,7 +275,7 @@ const manifest = {
 async function diagnoseExternalSources() {
   return Promise.all(EXTERNAL_SOURCES.map(async source => {
     try {
-      const response = await fetch(source.url, { headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*" }, signal:AbortSignal.timeout(30000) });
+      const response = await fetch(source.url, { headers:{ "User-Agent":"CanalesLatinos/1.0", "Accept":source.kind === "json" ? "application/json" : "*/*", ...(source.headers || {}) }, signal:AbortSignal.timeout(30000) });
       if (!response.ok) throw new Error("HTTP " + response.status);
       let entries = [];
       if (source.kind === "m3u") entries = parseM3U(await response.text());
