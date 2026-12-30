@@ -22,8 +22,7 @@ const IPTV_ORG_PLAYLISTS = [
 const iptvOrgCache = { expiresAt: 0, entries: [] };
 const iptvOrgEntries = new Map();
 const EXTERNAL_SOURCES = [
-  { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" },
-  { id:"teleonline", name:"Teleonline", kind:"json", url:"https://teleonline.github.io/listas/tv.json" }
+  { id:"nexus", name:"IPTV Nexus", kind:"m3u", url:"https://dearbulut.github.io/iptv/playlists/index.m3u" }
 ];
 const externalCache = { expiresAt:0, entries:[] };
 const isGeoBlocked = (...values) => values.some(value => /geo[\s_-]*blocked/i.test(String(value || "")));
@@ -286,7 +285,7 @@ const manifest = {
   id: "community.canaleslatinos",
   version: "1.0.0",
   name: "Canales latinos",
-  description: "Catálogo limitado a la lista aprobada. Fuentes: NexoTV, Auto-Scraper, IPTV-org, IPTV Nexus y Teleonline.",
+  description: "Catálogo limitado a la lista aprobada. Fuentes: NexoTV, Auto-Scraper, IPTV-org e IPTV Nexus.",
   resources: ["catalog", "meta", "stream"],
   types: ["tv"],
   catalogs: [{ type:"tv", id:"canales_latinos", name:"Canales latinos", extra:[{ name:"skip", isRequired:false }] }]
